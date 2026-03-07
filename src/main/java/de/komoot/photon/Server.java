@@ -177,13 +177,20 @@ public class Server {
     }
 
     public DatabaseProperties loadFromDatabase() throws IOException {
-        var meta = client.indices()
-                .getMapping(m -> m.index(PhotonIndex.NAME))
-                .get(PhotonIndex.NAME)
-                .mappings()
-                .meta();
+        var mappingResponse = client.indices().getMapping(m -> m.index(PhotonIndex.NAME));
+        var mappingRecord = mappingResponse.get(PhotonIndex.NAME);
+        if (mappingRecord == null) {
+            // OpenSearch may return mappings keyed by concrete index when queried through an alias.
+            var values = mappingResponse.result().values();
+            if (values.isEmpty()) {
+                throw new UsageException("Cannot access index mapping for '" + PhotonIndex.NAME + "'.");
+            }
+            mappingRecord = values.iterator().next();
+        }
 
-        if (!meta.containsKey(PhotonIndex.META_DB_PROPERTIES)) {
+        var meta = mappingRecord.mappings().meta();
+
+        if (meta == null || !meta.containsKey(PhotonIndex.META_DB_PROPERTIES)) {
             throw new UsageException("Cannot access property meta data. Database too old?");
         }
 

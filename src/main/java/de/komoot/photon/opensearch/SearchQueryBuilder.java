@@ -81,19 +81,48 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
         final boolean isAlphabetic = query.matches("[\\p{IsAlphabetic} ]+");
 
         innerQuery.query(coreQuery -> coreQuery.bool(coreBuilder -> {
-            coreBuilder.must(fullMatch -> fullMatch.match(fmb -> {
-                fmb.query(queryField);
-                fmb.field(DocFields.COLLECTOR + ".all.ngram");
-                fmb.boost(0.1f);
-
-                if (lenient) {
-                    fmb.minimumShouldMatch("2<-1 6<-2");
-                    fmb.fuzziness("AUTO");
-                    fmb.prefixLength(2);
-                } else {
-                    fmb.operator(Operator.And);
-                }
-                return fmb;
+            coreBuilder.must(fullMatch -> fullMatch.bool(mainFields -> {
+                mainFields.should(s -> s.match(fmb -> {
+                    fmb.query(queryField);
+                    fmb.field(DocFields.COLLECTOR + ".all.ngram");
+                    fmb.boost(0.1f);
+                    if (lenient) {
+                        fmb.minimumShouldMatch("2<-1 6<-2");
+                        fmb.fuzziness("AUTO");
+                        fmb.prefixLength(2);
+                    } else {
+                        fmb.operator(Operator.And);
+                    }
+                    return fmb;
+                }));
+                // Fallback for multilingual enriched indices where terms are indexed into collector.default/base.
+                mainFields.should(s -> s.match(fmb -> {
+                    fmb.query(queryField);
+                    fmb.field(DocFields.COLLECTOR + ".default.ngrams");
+                    fmb.boost(0.1f);
+                    if (lenient) {
+                        fmb.minimumShouldMatch("2<-1 6<-2");
+                        fmb.fuzziness("AUTO");
+                        fmb.prefixLength(2);
+                    } else {
+                        fmb.operator(Operator.And);
+                    }
+                    return fmb;
+                }));
+                mainFields.should(s -> s.match(fmb -> {
+                    fmb.query(queryField);
+                    fmb.field(DocFields.COLLECTOR + ".base.ngrams");
+                    fmb.boost(0.1f);
+                    if (lenient) {
+                        fmb.minimumShouldMatch("2<-1 6<-2");
+                        fmb.fuzziness("AUTO");
+                        fmb.prefixLength(2);
+                    } else {
+                        fmb.operator(Operator.And);
+                    }
+                    return fmb;
+                }));
+                return mainFields.minimumShouldMatch("1");
             }));
             coreBuilder.must(outer -> outer.disMax(outerb -> outerb
                     .boost(0.2f)
@@ -103,6 +132,20 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                             .fuzziness(lenient ? "AUTO" : "0")
                             .prefixLength(2)
                             .boost(isAlphabetic ? 1.5f : 1.0f)
+                    ))
+                    .queries(builder -> builder.match(q -> q
+                            .query(queryField)
+                            .field(DocFields.COLLECTOR + ".default.ngrams")
+                            .fuzziness(lenient ? "AUTO" : "0")
+                            .prefixLength(2)
+                            .boost(isAlphabetic ? 1.2f : 1.0f)
+                    ))
+                    .queries(builder -> builder.match(q -> q
+                            .query(queryField)
+                            .field(DocFields.COLLECTOR + ".base.ngrams")
+                            .fuzziness(lenient ? "AUTO" : "0")
+                            .prefixLength(2)
+                            .boost(isAlphabetic ? 1.0f : 0.8f)
                     ))
                     .queries(builder -> builder.bool(b -> {
                                 var hnrQuery = QueryBuilders
@@ -151,6 +194,14 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
             coreBuilder.should(fullWord -> fullWord.match(fwm -> fwm
                     .query(queryField)
                     .field(DocFields.COLLECTOR + ".all")
+            ));
+            coreBuilder.should(fullWord -> fullWord.match(fwm -> fwm
+                    .query(queryField)
+                    .field(DocFields.COLLECTOR + ".default")
+            ));
+            coreBuilder.should(fullWord -> fullWord.match(fwm -> fwm
+                    .query(queryField)
+                    .field(DocFields.COLLECTOR + ".base")
             ));
             if (!lenient && query.indexOf(',') < 0) {
                 coreBuilder.should(prefixMatch -> prefixMatch.match(nmb -> nmb
