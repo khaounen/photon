@@ -15,6 +15,8 @@ import java.util.stream.Collectors;
 
 @NullMarked
 public class SearchQueryBuilder extends BaseQueryBuilder {
+    private static final int FUZZY_PREFIX_LENGTH = 1;
+
     public FunctionScoreQuery.Builder innerQuery = new FunctionScoreQuery.Builder();
     double importance_factor = 40.0;
 
@@ -39,18 +41,21 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
 
     public double setupShortQuery(String query, boolean lenient) {
         final int qlen = query.length();
-        final var queryField = FieldValue.of(f -> f.stringValue(query));
+        final FieldValue queryField = FieldValue.of(f -> f.stringValue(query));
 
         innerQuery.query(q -> q.bool(b -> {
-            b.should(prefixMatch -> prefixMatch.match(nmb -> nmb
-                    .query(queryField)
-                    .field(DocFields.COLLECTOR + ".name.prefix")));
+            // Keep short autocomplete. For longer words, a partial name must not suppress typo recovery.
+            if (qlen < 4 || lenient) {
+                b.should(prefixMatch -> prefixMatch.match(nmb -> nmb
+                        .query(queryField)
+                        .field(DocFields.COLLECTOR + ".name.prefix")));
+            }
 
             b.should(fullMatch -> fullMatch.match(fzq -> fzq
                     .field(DocFields.COLLECTOR + ".field.name.full")
                     .query(queryField)
-                    .fuzziness(qlen < 4 ? "0" : "AUTO")
-                    .prefixLength(qlen <= 6 ? 1 : 2)
+                    .fuzziness(lenient && qlen >= 4 ? "AUTO" : "0")
+                    .prefixLength(FUZZY_PREFIX_LENGTH)
             ));
 
             if (lenient) {
@@ -58,7 +63,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                         .query(queryField)
                         .field(DocFields.COLLECTOR + ".name")
                         .fuzziness("AUTO")
-                        .prefixLength(2)
+                        .prefixLength(qlen < 4 ? 2 : FUZZY_PREFIX_LENGTH)
                         .boost(0.2f)));
             }
 
@@ -77,7 +82,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
     }
 
     public double setupFullQuery(String query, boolean lenient, boolean suggestAddresses) {
-        final var queryField = FieldValue.of(f -> f.stringValue(query));
+        final FieldValue queryField = FieldValue.of(f -> f.stringValue(query));
         final boolean isAlphabetic = query.matches("[\\p{IsAlphabetic} ]+");
 
         innerQuery.query(coreQuery -> coreQuery.bool(coreBuilder -> {
@@ -89,7 +94,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                     if (lenient) {
                         fmb.minimumShouldMatch("2<-1 6<-2");
                         fmb.fuzziness("AUTO");
-                        fmb.prefixLength(2);
+                        fmb.prefixLength(FUZZY_PREFIX_LENGTH);
                     } else {
                         fmb.operator(Operator.And);
                     }
@@ -103,7 +108,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                     if (lenient) {
                         fmb.minimumShouldMatch("2<-1 6<-2");
                         fmb.fuzziness("AUTO");
-                        fmb.prefixLength(2);
+                        fmb.prefixLength(FUZZY_PREFIX_LENGTH);
                     } else {
                         fmb.operator(Operator.And);
                     }
@@ -116,7 +121,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                     if (lenient) {
                         fmb.minimumShouldMatch("2<-1 6<-2");
                         fmb.fuzziness("AUTO");
-                        fmb.prefixLength(2);
+                        fmb.prefixLength(FUZZY_PREFIX_LENGTH);
                     } else {
                         fmb.operator(Operator.And);
                     }
@@ -130,21 +135,21 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                             .query(queryField)
                             .field(DocFields.COLLECTOR + ".name")
                             .fuzziness(lenient ? "AUTO" : "0")
-                            .prefixLength(2)
+                            .prefixLength(FUZZY_PREFIX_LENGTH)
                             .boost(isAlphabetic ? 1.5f : 1.0f)
                     ))
                     .queries(builder -> builder.match(q -> q
                             .query(queryField)
                             .field(DocFields.COLLECTOR + ".default.ngrams")
                             .fuzziness(lenient ? "AUTO" : "0")
-                            .prefixLength(2)
+                            .prefixLength(FUZZY_PREFIX_LENGTH)
                             .boost(isAlphabetic ? 1.2f : 1.0f)
                     ))
                     .queries(builder -> builder.match(q -> q
                             .query(queryField)
                             .field(DocFields.COLLECTOR + ".base.ngrams")
                             .fuzziness(lenient ? "AUTO" : "0")
-                            .prefixLength(2)
+                            .prefixLength(FUZZY_PREFIX_LENGTH)
                             .boost(isAlphabetic ? 1.0f : 0.8f)
                     ))
                     .queries(builder -> builder.bool(b -> {
@@ -186,7 +191,7 @@ public class SearchQueryBuilder extends BaseQueryBuilder {
                                                 .query(queryField)
                                                 .field(DocFields.COLLECTOR + ".parent")
                                                 .fuzziness(lenient ? "AUTO" : "0")
-                                                .prefixLength(2)
+                                                .prefixLength(FUZZY_PREFIX_LENGTH)
                                         ));
                             }
                     ))

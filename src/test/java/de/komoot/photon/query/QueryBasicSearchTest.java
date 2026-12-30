@@ -108,6 +108,34 @@ class QueryBasicSearchTest extends ESBaseTester {
     }
 
     @Test
+    void findsArabicLandmarkWhenAnInitialAlifIsOmitted() {
+        setupDocs(createDoc("name", "كارفور مدريد تكسيات"), createDoc("name", "مدريد"));
+        for (String query : List.of("كارفور مدريد", "كرفور مدريد")) {
+            assertThat(search(query, "ar")).first()
+                    .satisfies(result -> assertThat(result.getLocalised("name", "default")).isEqualTo("كارفور مدريد تكسيات"));
+        }
+    }
+
+    @Test
+    void findsFrenchLandmarkAfterAMissingOrDuplicatedLetter() {
+        setupDocs(createDoc("name", "Carrefour Madrid"), createDoc("name", "Madrid"));
+        for (String query : List.of("Crrefour Madrid", "Carrefour Maddridd")) {
+            assertThat(search(query, "fr")).first()
+                    .satisfies(result -> assertThat(result.getLocalised("name", "default")).isEqualTo("Carrefour Madrid"));
+        }
+    }
+
+    @Test
+    void directSingleWordMatchDoesNotIncludeNearbySpellings() {
+        setupDocs(createDoc("name", "Madrid"), createDoc("name", "Maddrid"),
+                createDoc("name", "كارفور"), createDoc("name", "كرفور"));
+        assertThat(search("Madrid", "fr")).extracting(result -> result.getLocalised("name", "default"))
+                .containsExactly("Madrid");
+        assertThat(search("كرفور", "ar")).extracting(result -> result.getLocalised("name", "default"))
+                .containsExactly("كرفور");
+    }
+
+    @Test
     void testSearchWithEthel() {
         setupDocs(createDoc("name", "Bœuf sur le Toit"),
                   createDoc("name", "Noeds"));
